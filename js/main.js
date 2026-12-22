@@ -2,6 +2,8 @@
 import * as THREE from '../lib/three/three.module.js';
 import { crearJardin } from './jardin.js';
 import { activarControlRaton } from './control-raton.js';
+import { hayGiroscopio, activarGiroscopio } from './control-giroscopio.js';
+import { mantenerPantallaEncendida } from './pantalla-encendida.js';
 
 const ALTURA_OJOS = 1.2; // metros, persona sentada
 
@@ -24,7 +26,7 @@ renderer.shadowMap.needsUpdate = true;
 const camara = new THREE.PerspectiveCamera(60, 1, 0.1, 250);
 camara.position.y = ALTURA_OJOS;
 
-activarControlRaton(camara, lienzo);
+const controlRaton = activarControlRaton(camara, lienzo);
 
 function ajustarTamano() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -34,7 +36,28 @@ function ajustarTamano() {
 window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
-document.getElementById('instruccion').textContent = 'Arrastra para mirar a los lados';
+const instruccion = document.getElementById('instruccion');
+const botonMovil = document.getElementById('boton-movil');
+
+if (hayGiroscopio()) {
+  instruccion.textContent = 'Sujeta el móvil delante de ti y pulsa el botón';
+  botonMovil.hidden = false;
+} else {
+  instruccion.textContent = 'Arrastra para mirar a los lados';
+}
+
+botonMovil.addEventListener('click', async () => {
+  botonMovil.hidden = true;
+  mantenerPantallaEncendida();
+  const funciona = await activarGiroscopio(camara);
+  if (funciona) {
+    controlRaton.activo = false;
+    instruccion.textContent = 'Mueve el móvil para mirar a los lados';
+  } else {
+    // Sin permiso o sin sensor se puede seguir igual, con el dedo
+    instruccion.textContent = 'Arrastra con el dedo para mirar a los lados';
+  }
+});
 
 // Se repite unas 60 veces por segundo. Recibe el tiempo en milisegundos.
 renderer.setAnimationLoop((milisegundos) => {

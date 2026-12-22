@@ -10,6 +10,7 @@ export function activarControlRaton(camara, lienzo) {
   let yAnterior = 0;      // píxeles
   let giroHorizontal = 0; // grados
   let giroVertical = 0;   // grados
+  const control = { activo: true }; // el giroscopio lo pone en false para tomar el mando
 
   // Primero se gira a los lados (Y) y luego arriba o abajo (X).
   // Con otro orden, el horizonte se torcería.
@@ -24,7 +25,7 @@ export function activarControlRaton(camara, lienzo) {
   });
 
   lienzo.addEventListener('pointermove', (evento) => {
-    if (evento.pointerId !== puntero) return;
+    if (!control.activo || evento.pointerId !== puntero) return;
 
     giroHorizontal += (evento.clientX - xAnterior) * GRADOS_POR_PIXEL;
     giroVertical += (evento.clientY - yAnterior) * GRADOS_POR_PIXEL;
@@ -42,4 +43,6 @@ export function activarControlRaton(camara, lienzo) {
   }
   lienzo.addEventListener('pointerup', soltar);
   lienzo.addEventListener('pointercancel', soltar);
+
+  return control;
 }
