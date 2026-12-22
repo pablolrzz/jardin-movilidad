@@ -1,153 +1,211 @@
-// Construye el jardín con formas sencillas: esferas, cilindros y círculos.
+// Monta el jardín: decide qué hay y dónde. Cada modelo se fabrica en su archivo
+// de la carpeta js/jardin/.
 import * as THREE from '../lib/three/three.module.js';
 import { colocarEnAngulo } from './geometria.js';
+import { crearAzar } from './jardin/azar.js';
+import { repetir, tubo } from './jardin/formas.js';
+import { materialPlanta, reloj } from './jardin/material-planta.js';
+import { texturaHojas, texturaFlorCerezo, texturaCorteza, texturaPiedra } from './jardin/texturas.js';
+import { ponerCielo } from './jardin/cielo.js';
+import { crearTerreno, crearTerraza, crearFormaRoca, alturaSuelo, RADIO_TERRAZA } from './jardin/suelo.js';
+import { crearArbol, crearMata } from './jardin/arboles.js';
+import { crearCesped } from './jardin/cesped.js';
+import { crearMargarita, crearTulipan, crearAmapola, crearLavanda } from './jardin/flores.js';
+import { crearEstanque, radioOrilla } from './jardin/estanque.js';
+import { crearBanco } from './jardin/banco.js';
 
-const COLOR_CIELO = 0xbfe3f5;
+// En móviles y gafas se dibuja menos hierba para que vaya fluido
+const ES_TACTIL = window.matchMedia('(pointer: coarse)').matches;
+const MATAS_DE_HIERBA = ES_TACTIL ? 9000 : 24000;
 
-// Cada árbol: [ángulo en grados, distancia en metros, tamaño]
-const ARBOLES = [
-  [-20, 13, 1.1], [14, 16, 1.3], [38, 11, 1.0], [62, 14, 1.2],
-  [88, 10, 0.9], [115, 13, 1.2], [145, 11, 1.0], [178, 14, 1.3],
-  [-150, 11, 1.0], [-118, 14, 1.2], [-90, 11, 1.1], [-66, 13, 1.0],
-  [-43, 10, 0.9],
+const DIRECCION_SOL = new THREE.Vector3(-0.62, 0.62, 0.28).normalize();
+
+// Lugares como [ángulo en grados, distancia en metros, tamaño]
+const ROBLES = [
+  [44, 13, 1.05], [66, 17, 1.2], [92, 12, 1.0], [128, 14, 1.1],
+  [172, 13, 1.1], [-142, 15, 1.2], [-104, 12, 1.0], [-58, 14, 1.15],
 ];
-
-// Cada colina: [ángulo, distancia, radio]
-const COLINAS = [
-  [-35, 55, 22], [20, 60, 26], [80, 55, 20], [140, 60, 25],
-  [-160, 55, 22], [-95, 60, 26],
+const CEREZOS = [[-25, 10.5, 1], [108, 17, 1.1], [-78, 18, 1.1]];
+const ARBUSTOS = [
+  [-44, 9, 1], [-49, 9.6, 1.25], [-39, 11, 0.9], [40, 9.8, 0.9], [46, 9, 1.15], [52, 9.6, 0.95],
+  [80, 8, 1.1], [86, 8.6, 0.9], [140, 8, 1.2], [148, 8.5, 0.9], [-120, 8, 1.1], [-128, 8.6, 1.3], [-85, 8.4, 1],
 ];
+const ESTANQUE = lugar(21, 8.6);
+const BANCO = lugar(-22, 7.6);
 
-// Cada nube: [ángulo, distancia, altura]
-const NUBES = [
-  [-30, 40, 17], [25, 45, 20], [85, 40, 18], [150, 45, 19], [-100, 42, 18],
-];
-
-const COLORES_FLORES = [0xe8505b, 0xf9d56e, 0xffffff, 0xb565c9];
-
-export function crearJardin() {
+export function crearJardin(renderer) {
   const escena = new THREE.Scene();
-  escena.background = new THREE.Color(COLOR_CIELO);
-  // Niebla suave: lo lejano se funde con el cielo entre 25 y 90 metros
-  escena.fog = new THREE.Fog(COLOR_CIELO, 25, 90);
-
+  // Neblina: lo lejano se funde con el color del horizonte
+  escena.fog = new THREE.Fog(0xc3d5e0, 25, 190);
+  ponerCielo(escena, renderer, DIRECCION_SOL);
   ponerLuces(escena);
-  ponerSuelo(escena);
 
-  for (const [angulo, distancia, tamano] of ARBOLES) {
-    const arbol = crearArbol();
-    arbol.scale.setScalar(tamano);
-    colocarEnAngulo(arbol, angulo, distancia);
-    escena.add(arbol);
+  const materialPiedra = new THREE.MeshStandardMaterial({ map: texturaPiedra(), roughness: 0.95 });
+  escena.add(crearTerreno(), crearTerraza());
+
+  const { estanque, animar: animarAgua } = crearEstanque(materialPiedra);
+  estanque.position.set(ESTANQUE.x, 0, ESTANQUE.z);
+  escena.add(estanque);
+
+  const banco = crearBanco();
+  banco.position.set(BANCO.x, 0, BANCO.z);
+  banco.rotation.y = 0.55; // mirando hacia el estanque
+  escena.add(banco);
+
+  const piedras = ponerCamino(escena, materialPiedra);
+  ponerArboles(escena);
+  ponerFlores(escena);
+  escena.add(crearCesped(MATAS_DE_HIERBA, (x, z) => estaLibre(x, z, piedras)));
+
+  // main.js llama a esta función en cada fotograma
+  function animar(segundos) {
+    reloj.value = segundos;
+    animarAgua(segundos);
   }
-
-  for (const [angulo, distancia, radio] of COLINAS) {
-    const colina = crearEsfera(radio, 0x8fbf7a);
-    colina.scale.y = 0.35; // se aplasta para que parezca una colina
-    colocarEnAngulo(colina, angulo, distancia);
-    escena.add(colina);
-  }
-
-  for (const [angulo, distancia, altura] of NUBES) {
-    const nube = crearNube();
-    colocarEnAngulo(nube, angulo, distancia, altura);
-    escena.add(nube);
-  }
-
-  // 48 flores repartidas en círculo, a distancias entre 4 y 7 metros
-  for (let i = 0; i < 48; i++) {
-    const flor = crearFlor(COLORES_FLORES[i % COLORES_FLORES.length]);
-    colocarEnAngulo(flor, i * 7.5, 4 + (i * 5 % 7) * 0.5);
-    escena.add(flor);
-  }
-
-  return escena;
+  return { escena, animar };
 }
 
 function ponerLuces(escena) {
-  // Luz general: azulada desde el cielo y verdosa desde el suelo
-  escena.add(new THREE.HemisphereLight(0xffffff, 0x88aa77, 2));
-  // El sol: una luz que viene de una dirección
-  const sol = new THREE.DirectionalLight(0xfff1d0, 2);
-  sol.position.set(10, 20, 5);
+  // Luz del cielo, azulada, y luz que rebota en el suelo, verdosa
+  escena.add(new THREE.HemisphereLight(0xc4dcf5, 0x5f6b3c, 1.5));
+
+  const sol = new THREE.DirectionalLight(0xffe9c4, 3.6);
+  sol.position.copy(DIRECCION_SOL).multiplyScalar(50);
+  // Zona donde se calculan sombras: un cuadrado de 44 metros de lado
+  sol.castShadow = true;
+  sol.shadow.camera.left = sol.shadow.camera.bottom = -22;
+  sol.shadow.camera.right = sol.shadow.camera.top = 22;
+  sol.shadow.camera.far = 100;
+  sol.shadow.mapSize.set(2048, 2048);
+  sol.shadow.normalBias = 0.04;
+  sol.shadow.bias = -0.0005;
   escena.add(sol);
 }
 
-function ponerSuelo(escena) {
-  const cesped = crearCirculo(100, 0x7dbb62);
-  escena.add(cesped);
-
-  // Terraza clara bajo la silla, un poco más alta para que no se mezcle con el césped
-  const terraza = crearCirculo(2.5, 0xd9c9a8);
-  terraza.position.y = 0.02;
-  escena.add(terraza);
+// Piedras planas desde la terraza hasta el banco
+function ponerCamino(escena, material) {
+  const curva = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.1, 0, -2.8), new THREE.Vector3(0.15, 0, -4.3),
+    new THREE.Vector3(-0.8, 0, -5.8), new THREE.Vector3(-2.1, 0, -6.5),
+  ]);
+  const azar = crearAzar(12);
+  const piedras = curva.getSpacedPoints(7).map((punto) => ({
+    x: punto.x + azar(-0.06, 0.06), y: 0.015, z: punto.z,
+    giro: azar(0, 6), escala: azar(0.27, 0.34),
+  }));
+  const camino = repetir(crearFormaRoca(3, 0.14), material, piedras);
+  camino.castShadow = camino.receiveShadow = true;
+  escena.add(camino);
+  return piedras;
 }
 
-function crearArbol() {
-  const arbol = new THREE.Group();
+function ponerArboles(escena) {
+  const azar = crearAzar(8);
+  const corteza = new THREE.MeshLambertMaterial({ map: texturaCorteza() });
+  const hojasVerdes = materialPlanta({
+    mapa: texturaHojas(4, ['#5f8f35', '#4d7c2c', '#76a544', '#3f6b27', '#88b04f']), viento: 0.007,
+  });
+  const floresCerezo = materialPlanta({ mapa: texturaFlorCerezo(6), viento: 0.007 });
 
-  const tronco = crearCilindro(0.2, 2, 0x7a5636);
-  tronco.position.y = 1;
+  const roble = crearArbol({
+    semilla: 14, alturaTronco: 2.0, radioTronco: 0.24, laminasPorPunto: 2, tamanoLamina: 0.75,
+  });
+  const cerezo = crearArbol({
+    semilla: 29, alturaTronco: 1.5, radioTronco: 0.17, laminasPorPunto: 2, tamanoLamina: 0.62,
+  });
+  plantar(roble, hojasVerdes, ROBLES);
+  plantar(cerezo, floresCerezo, CEREZOS);
 
-  const copaGrande = crearEsfera(1.4, 0x4f9150);
-  copaGrande.position.y = 3;
-
-  const copaPequena = crearEsfera(0.9, 0x62a55d);
-  copaPequena.position.set(0.7, 3.8, 0.3);
-
-  const sombra = crearCirculo(1.5, 0x5f9a4b);
-  sombra.position.y = 0.01;
-
-  arbol.add(tronco, copaGrande, copaPequena, sombra);
-  return arbol;
-}
-
-function crearFlor(color) {
-  const flor = new THREE.Group();
-
-  const tallo = crearCilindro(0.015, 0.35, 0x3f7d3a);
-  tallo.position.y = 0.175;
-
-  const petalos = crearEsfera(0.09, color);
-  petalos.position.y = 0.38;
-
-  flor.add(tallo, petalos);
-  return flor;
-}
-
-function crearNube() {
-  const nube = new THREE.Group();
-  for (const [x, radio] of [[-2.2, 1.5], [0, 2.2], [2.3, 1.6]]) {
-    const bola = crearEsfera(radio, 0xffffff);
-    bola.position.x = x;
-    bola.material.emissive.set(0x999999); // brilla un poco, para que no se vea verdosa por debajo
-    nube.add(bola);
+  function plantar(arbol, materialHojas, lista) {
+    const lugares = lista.map(([angulo, distancia, escala]) => ({
+      ...lugar(angulo, distancia), escala, giro: azar(0, 6),
+      color: new THREE.Color(azar(0.85, 1.1), azar(0.92, 1.05), azar(0.8, 1)),
+    }));
+    // La madera no lleva el color al azar de las hojas
+    const madera = repetir(arbol.madera, corteza, lugares.map(({ color, ...resto }) => resto));
+    const hojas = repetir(arbol.hojas, materialHojas, lugares);
+    madera.castShadow = madera.receiveShadow = true;
+    hojas.castShadow = hojas.receiveShadow = true;
+    escena.add(madera, hojas);
   }
-  nube.scale.y = 0.6;
-  return nube;
+
+  // Arbustos
+  const arbusto = crearMata({ semilla: 3, ancho: 1.5, alto: 1.1, base: -0.1, laminas: 230, tamanoLamina: 0.34 });
+  const arbustos = repetir(arbusto, hojasVerdes, ARBUSTOS.map(([angulo, distancia, escala]) => ({
+    ...lugar(angulo, distancia), escala, giro: azar(0, 6),
+    color: new THREE.Color(azar(0.7, 1), azar(0.85, 1), azar(0.7, 0.9)),
+  })));
+  arbustos.castShadow = arbustos.receiveShadow = true;
+  escena.add(arbustos);
+
+  // Bosque lejano: matas grandes, porque a esa distancia no se ven las ramas
+  const lejano = crearMata({ semilla: 5, ancho: 6, alto: 6, base: 1.4, laminas: 220, tamanoLamina: 1.7 });
+  const troncoLejano = tubo(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 4, 0), 0.32, 0.2, 6);
+  const bosque = [];
+  for (let i = 0; i < 170; i++) {
+    const punto = lugar(azar(0, 360), 26 + 74 * azar());
+    bosque.push({
+      ...punto, y: alturaSuelo(punto.x, punto.z) - 0.3, giro: azar(0, 6), escala: azar(0.7, 1.35),
+      color: new THREE.Color(azar(0.6, 0.95), azar(0.75, 0.95), azar(0.6, 0.8)),
+    });
+  }
+  escena.add(repetir(lejano, hojasVerdes, bosque));
+  escena.add(repetir(troncoLejano, corteza, bosque.map(({ color, ...resto }) => resto)));
 }
 
-// --- Formas básicas. Una "malla" (Mesh) es una forma más el material que la pinta. ---
+function ponerFlores(escena) {
+  const azar = crearAzar(41);
+  const material = materialPlanta({ viento: 0.09 });
+  const margarita = crearMargarita();
+  const tulipanRosa = crearTulipan(0xc23b6b, 0xf59ab8);
+  const tulipanAmarillo = crearTulipan(0xd98a10, 0xfbd84b);
+  const tulipanRojo = crearTulipan(0x8f1320, 0xd9303a);
+  const amapola = crearAmapola();
+  const lavanda = crearLavanda();
 
-function crearEsfera(radio, color) {
-  return new THREE.Mesh(
-    new THREE.SphereGeometry(radio, 16, 12),
-    new THREE.MeshLambertMaterial({ color })
-  );
+  // Grupos de flores: [modelo, ángulo, distancia, cuántas, radio del grupo]
+  const GRUPOS = [
+    [tulipanRosa, -27, 4.0, 26, 0.65], [tulipanAmarillo, -40, 4.3, 24, 0.65], [lavanda, -52, 3.9, 20, 0.7],
+    [lavanda, 17, 4.6, 18, 0.65], [tulipanRojo, 31, 4.1, 26, 0.65], [margarita, 45, 4.2, 40, 0.8],
+    [margarita, -13, 5.6, 34, 0.8], [amapola, 4, 7.4, 34, 1.0], [margarita, 0, 10.5, 40, 1.4],
+    [amapola, 62, 5.5, 40, 1.1], [tulipanRosa, 78, 4.2, 28, 0.7], [lavanda, 95, 4.2, 22, 0.8],
+    [margarita, 120, 4.8, 40, 1.0], [tulipanAmarillo, 150, 4.4, 30, 0.8], [amapola, 180, 5.0, 36, 1.0],
+    [lavanda, -150, 4.3, 22, 0.8], [tulipanRojo, -125, 4.4, 30, 0.8], [margarita, -100, 4.6, 40, 1.0],
+    [amapola, -72, 5.0, 36, 1.0],
+  ];
+
+  for (const [modelo, angulo, distancia, cuantas, radio] of GRUPOS) {
+    const centro = lugar(angulo, distancia);
+    const lugares = [];
+    for (let i = 0; i < cuantas; i++) {
+      const direccion = azar(0, 2 * Math.PI);
+      const separacion = radio * Math.sqrt(azar());
+      lugares.push({
+        x: centro.x + separacion * Math.cos(direccion),
+        z: centro.z + separacion * Math.sin(direccion),
+        giro: azar(0, 6), escala: azar(0.8, 1.25),
+      });
+    }
+    const grupo = repetir(modelo, material, lugares);
+    grupo.castShadow = grupo.receiveShadow = true;
+    escena.add(grupo);
+  }
 }
 
-function crearCilindro(radio, altura, color) {
-  return new THREE.Mesh(
-    new THREE.CylinderGeometry(radio, radio, altura, 8),
-    new THREE.MeshLambertMaterial({ color })
-  );
+// La hierba no puede salir en la terraza, en el agua ni encima de las piedras
+function estaLibre(x, z, piedras) {
+  if (Math.hypot(x, z) < RADIO_TERRAZA + 0.05) return false;
+
+  const dx = x - ESTANQUE.x;
+  const dz = z - ESTANQUE.z;
+  if (Math.hypot(dx, dz) < radioOrilla(Math.atan2(-dz, dx)) + 0.1) return false;
+
+  return !piedras.some((piedra) => Math.hypot(x - piedra.x, z - piedra.z) < piedra.escala);
 }
 
-function crearCirculo(radio, color) {
-  const circulo = new THREE.Mesh(
-    new THREE.CircleGeometry(radio, 48),
-    new THREE.MeshLambertMaterial({ color })
-  );
-  circulo.rotation.x = -Math.PI / 2; // nace de pie, lo tumbamos en el suelo
-  return circulo;
+// Convierte ángulo y distancia en coordenadas x, z
+function lugar(angulo, distancia) {
+  const punto = new THREE.Object3D();
+  colocarEnAngulo(punto, angulo, distancia);
+  return { x: punto.position.x, z: punto.position.z };
 }
