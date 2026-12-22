@@ -1,0 +1,9 @@
+# Notas personales y ajustes de Claude: no se publican
+CLAUDE.md
+.claude/
+
+# Archivos de Windows
+desktop.ini
+
+# Contraseñas y claves
+.env
